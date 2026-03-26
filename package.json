@@ -1,0 +1,19 @@
+{
+  "name": "junktowers",
+  "version": "0.1.0",
+  "description": "Tower Defense — Ork Mekboy catches falling spaceship debris and builds junk towers",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "type": "module",
+  "dependencies": {
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.3"
+  }
+}
