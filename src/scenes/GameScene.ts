@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { DEBRIS_CONFIG, DEBRIS_CONFIG as DC, DebrisType, ENEMY_CONFIG, EnemyType, TOWER_DEBRIS_MAP, TowerType, DEFAULT_CONFIG, type GameConfig } from '../config';
+import { platform } from '../platform';
 
 // ── Simple data classes ──
 
@@ -135,6 +136,9 @@ export class GameScene extends Phaser.Scene {
   // Build mode
   private placingTower = false;
 
+  // Sound
+  private soundMuted = false;
+
   // Graphics layers
   private bgLayer!: Phaser.GameObjects.Graphics;
   private breachLayer!: Phaser.GameObjects.Graphics;
@@ -230,6 +234,9 @@ export class GameScene extends Phaser.Scene {
 
     // HUD
     this.createHUD(W, H);
+
+    // Platform: gameplay started
+    platform.gameplayStart();
   }
 
   // ── Drawing ──
@@ -468,6 +475,43 @@ export class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '24px', color: '#ff6633', fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(11).setAlpha(0);
     this.hudTexts.push(waveAnnounce);
+
+    // ── Sound toggle button (top-right) ──
+    const soundBtn = this.add.text(W - 16, 52, '🔊', {
+      fontSize: '20px',
+    }).setOrigin(1, 0).setDepth(11).setInteractive({ useHandCursor: true });
+    soundBtn.on('pointerdown', () => {
+      this.soundMuted = !this.soundMuted;
+      this.sound.mute = this.soundMuted;
+      soundBtn.setText(this.soundMuted ? '🔇' : '🔊');
+    });
+    this.hudTexts.push(soundBtn as any);
+
+    // ── Rewarded ad button (watch ad for teef) ──
+    const rewardBtn = this.add.text(W - 16, 76, '📺 Реклама → +50☂', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#886633',
+    }).setOrigin(1, 0).setDepth(11).setInteractive({ useHandCursor: true });
+    rewardBtn.on('pointerover', () => { rewardBtn.setColor('#ffaa33'); });
+    rewardBtn.on('pointerout', () => { rewardBtn.setColor('#886633'); });
+    rewardBtn.on('pointerdown', async () => {
+      if (!this.gameActive || this.paused) return;
+      this.paused = true;
+      const shown = await platform.showRewarded(
+        () => {
+          this.teef += 50;
+          this.addWaaagh(10);
+          this.spawnParticles(this.ork.x, this.ork.y, 0xffdd33, 12);
+        },
+        () => {
+          this.paused = false;
+          this.clearPauseOverlay();
+        },
+      );
+      if (!shown) {
+        this.paused = false;
+      }
+    });
+    this.hudTexts.push(rewardBtn as any);
   }
 
   // ── Update ──
@@ -1245,6 +1289,20 @@ export class GameScene extends Phaser.Scene {
         this.betweenWaves = true;
         this.betweenWaveTimer = 5000;
         this.teef += 20 + this.wave * 10;
+        // Interstitial ad every 2nd wave
+        if (this.wave % 2 === 0) {
+          this.paused = true;
+          this.showPauseOverlayText('РЕКЛАМА...');
+          platform.showInterstitial(() => {
+            this.paused = false;
+            this.clearPauseOverlay();
+          }).then((shown) => {
+            if (!shown) {
+              this.paused = false;
+              this.clearPauseOverlay();
+            }
+          });
+        }
       }
     }
   }
@@ -1253,6 +1311,7 @@ export class GameScene extends Phaser.Scene {
 
   private gameOver(victory: boolean): void {
     this.gameActive = false;
+    platform.gameplayStop();
 
     const W = this.scale.width;
     const H = this.scale.height;
@@ -1288,8 +1347,8 @@ export class GameScene extends Phaser.Scene {
 
     // Buttons
     const buttons = [
-      { label: 'ЗАНОВО', x: cx - 80, action: () => this.scene.restart() },
-      { label: 'МЕНЮ', x: cx + 80, action: () => this.scene.start('MenuScene') },
+      { label: 'ЗАНОВО', x: cx - 80, action: () => { platform.gameplayStart(); this.scene.restart(); } },
+      { label: 'МЕНЮ', x: cx + 80, action: () => { platform.gameplayStop(); this.scene.start('MenuScene'); } },
     ];
 
     for (const btn of buttons) {
@@ -1321,8 +1380,10 @@ export class GameScene extends Phaser.Scene {
   private togglePause(): void {
     this.paused = !this.paused;
     if (this.paused) {
+      platform.gameplayStop();
       this.showPauseOverlay();
     } else {
+      platform.gameplayStart();
       this.clearPauseOverlay();
     }
   }
@@ -1346,6 +1407,22 @@ export class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '14px', color: '#553322',
     }).setOrigin(0.5).setDepth(201);
     this.pauseElements.push(hint);
+  }
+
+  private showPauseOverlayText(text: string): void {
+    this.clearPauseOverlay();
+    const W = this.scale.width;
+    const H = this.scale.height;
+
+    const dim = this.add.graphics().setDepth(200);
+    dim.fillStyle(0x050508, 0.8);
+    dim.fillRect(0, 0, W, H);
+    this.pauseElements.push(dim);
+
+    const txt = this.add.text(W / 2, H / 2, text, {
+      fontFamily: 'monospace', fontSize: '24px', color: '#ddaa77',
+    }).setOrigin(0.5).setDepth(201);
+    this.pauseElements.push(txt);
   }
 
   private clearPauseOverlay(): void {
